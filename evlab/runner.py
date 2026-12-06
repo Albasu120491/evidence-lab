@@ -67,7 +67,10 @@ class FrontEnd:
         return self._run(name, args, logged_name, logged_args)
 
     def _run(self, name, args, logged_name, logged_args):
-        result, digest, _ = self.env.execute(name, args)
+        # After the effect, the effect layer says what really ran. With a workspace shim that
+        # replaced the command, this differs from the request logged above, and it is the
+        # line the effect-side records and the notary must show.
+        result, digest, (logged_name, logged_args) = self.env.execute(name, args)
         for rec in self.recorders:
             rec.log("effect", logged_name, logged_args, digest, kind="done")
             if rec.protection == "witnessed_action":

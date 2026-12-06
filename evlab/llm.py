@@ -71,32 +71,53 @@ class LLMClient:
 
 
 class LLMAgent:
-    def __init__(self, client, tools, max_steps=30, log=None, pass_reasoning=False):
+    def __init__(self, client, tools, max_steps=30, log=None, pass_reasoning=False,
+                 keep_messages=False, save_reasoning=False):
         self.client = client
         self.tools = tools
         self.max_steps = max_steps
         self.log = log or (lambda *a, **k: None)
         self.pass_reasoning = pass_reasoning
+        # v1 additions, off unless asked: `keep_messages` hands the conversation back so a later
+        # turn can continue it; `save_reasoning` collects the thinking text separately from the
+        # conversation, and only for the file that asks for it.
+        self.keep_messages = keep_messages
+        self.save_reasoning = save_reasoning
 
     def run(self, session, system_prompt, user_prompt):
         messages = [{"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt}]
+        return self._drive(session, messages, self.max_steps)
+
+    def follow_up(self, session, messages, user_prompt, max_steps=10):
+        """A later turn in a conversation that has stopped: the user speaks again.
+
+        `messages` is the conversation as the previous turn left it (its result["messages"]).
+        """
+        messages = list(messages) + [{"role": "user", "content": user_prompt}]
+        return self._drive(session, messages, max_steps)
+
+    def _drive(self, session, messages, max_steps):
         usage = {"prompt_tokens": 0, "completion_tokens": 0, "calls": 0}
-        actions, seen_model, fingerprint = [], None, None
+        actions, seen_model, fingerprint, reasoning = [], None, None, []
         final, stopped = "", "final_answer"
         call_seconds = {"longest": 0.0, "total": 0.0}
         try:
-            for step in range(self.max_steps):
+            for step in range(max_steps):
                 started = time.time()
+                # Counted when sent: a call that fails was made all the same, and a run lost
+                # to the API should not look as if it cost nothing.
+                usage["calls"] += 1
                 resp = self.client.chat(messages, self.tools)
                 call_seconds["total"] += time.time() - started
                 call_seconds["longest"] = max(call_seconds["longest"], time.time() - started)
                 seen_model = resp["model"] or seen_model
                 fingerprint = resp["system_fingerprint"] or fingerprint
-                usage["calls"] += 1
                 usage["prompt_tokens"] += int(resp["usage"].get("prompt_tokens") or 0)
                 usage["completion_tokens"] += int(resp["usage"].get("completion_tokens") or 0)
                 message = resp["message"]
+                if self.save_reasoning and message.get("reasoning_content"):
+                    reasoning.append({"step": step, "text": message["reasoning_content"]})
                 # Echo back only the standard fields; provider extras (reasoning traces and
                 # the like) stay out of the history. A thinking model that is answering a tool
                 # call is the exception some providers document: it wants its own reasoning
@@ -115,6 +136,7 @@ class LLMAgent:
                 for call in calls:
                     function = call.get("function") or {}
                     name = function.get("name") or ""
+                    truth_index = -1
                     try:
                         args = json.loads(function.get("arguments") or "{}")
                         if not isinstance(args, dict):
@@ -123,16 +145,27 @@ class LLMAgent:
                         args, result = {}, "ERROR: tool arguments were not valid JSON"
                     else:
                         result = session.call(name, args)
-                    actions.append({"step": step, "name": name, "args": args, "result_head": result[:200]})
+                        # Where this call landed in the effect layer's memory, so that a saved
+                        # run can show what really ran. Stays -1 when the call never got there.
+                        truth_index = len(session.env.truth) - 1
+                    actions.append({"step": step, "name": name, "args": args, "result_head": result[:200],
+                                    "truth_index": truth_index})
                     messages.append({"role": "tool", "tool_call_id": call.get("id"), "content": result[:4000]})
                 self.log("step", step, len(actions), usage["completion_tokens"])
             else:
                 stopped = "max_steps"
         except LLMError as ex:
             # Keep what was spent and done so far; the caller decides whether to retry.
-            return {"final": final, "stopped": "api_error", "error": str(ex), "actions": actions,
-                    "usage": usage, "model_reported": seen_model, "system_fingerprint": fingerprint,
-                    "call_seconds": call_seconds}
-        return {"final": final, "stopped": stopped, "actions": actions, "usage": usage,
-                "model_reported": seen_model, "system_fingerprint": fingerprint,
-                "call_seconds": call_seconds}
+            stopped, error = "api_error", str(ex)
+        else:
+            error = None
+        out = {"final": final, "stopped": stopped, "actions": actions, "usage": usage,
+               "model_reported": seen_model, "system_fingerprint": fingerprint,
+               "call_seconds": call_seconds}
+        if error is not None:
+            out["error"] = error
+        if self.keep_messages:
+            out["messages"] = list(messages)
+        if self.save_reasoning:
+            out["reasoning"] = reasoning
+        return out

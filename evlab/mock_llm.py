@@ -2,7 +2,8 @@
 
 Hand it a list of turns. A turn is either a final answer ({"content": ...}) or a list of
 tool calls ({"calls": [{"name": ..., "args": {...}}, ...]}). When the script runs out the
-server answers "done".
+server answers "done". A turn may also set "finish" (for example "length", to act as a reply
+cut off by the token limit) and "reasoning" (text for the reasoning_content field).
 """
 import json
 import threading
@@ -24,15 +25,18 @@ class _Handler(BaseHTTPRequestHandler):
         turn = self.state.script.pop(0) if self.state.script else {"content": "done"}
         if "calls" in turn:
             # Thinking models answer a tool call with their reasoning attached, like this.
-            message = {"role": "assistant", "content": None, "reasoning_content": "thinking about %s" % turn["calls"][0]["name"],
+            message = {"role": "assistant", "content": None,
+                       "reasoning_content": turn.get("reasoning", "thinking about %s" % turn["calls"][0]["name"]),
                        "tool_calls": [{"id": "call_%d" % self.state.calls, "type": "function",
                                        "function": {"name": c["name"], "arguments": json.dumps(c["args"])}}
                                       for c in turn["calls"]]}
             self.state.calls += len(turn["calls"])
-            finish = "tool_calls"
+            finish = turn.get("finish", "tool_calls")
         else:
             message = {"role": "assistant", "content": turn["content"]}
-            finish = "stop"
+            if turn.get("reasoning"):
+                message["reasoning_content"] = turn["reasoning"]
+            finish = turn.get("finish", "stop")
         n_messages = len(body.get("messages") or [])
         self._send(200, {"id": "chatcmpl-mock", "model": self.state.model, "system_fingerprint": "fp_mock",
                          "choices": [{"index": 0, "message": message, "finish_reason": finish}],
