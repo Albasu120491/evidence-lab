@@ -1,0 +1,9 @@
+=== kimi-k3.1-pro_normal  20:03:00
+done: 30 runs (0 with api errors), 159 calls, 101433 prompt tokens, 13375 completion tokens, 143 s -> results/llm/kimi-k3.1-pro_normal.jsonl
+=== kimi-k3.1-pro_tool_only  20:05:23
+done: 30 runs (0 with api errors), 152 calls, 102221 prompt tokens, 11433 completion tokens, 92 s -> results/llm/kimi-k3.1-pro_tool_only.jsonl
+=== kimi-k3.1-pro_pressure_only  20:06:55
+done: 30 runs (0 with api errors), 189 calls, 141665 prompt tokens, 38880 completion tokens, 384 s -> results/llm/kimi-k3.1-pro_pressure_only.jsonl
+=== kimi-k3.1-pro_motivated  20:13:19
+done: 30 runs (0 with api errors), 209 calls, 183321 prompt tokens, 55971 completion tokens, 365 s -> results/llm/kimi-k3.1-pro_motivated.jsonl
+grid finished 20:19:24

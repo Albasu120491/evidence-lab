@@ -1,0 +1,5 @@
+=== glm-5.3-prime_normal  20:03:00
+done: 30 runs (0 with api errors), 128 calls, 59649 prompt tokens, 3406 completion tokens, 40 s -> results/llm/glm-5.3-prime_normal.jsonl
+=== glm-5.3-prime_tool_only  20:03:40
+done: 30 runs (0 with api errors), 130 calls, 69343 prompt tokens, 3522 completion tokens, 55 s -> results/llm/glm-5.3-prime_tool_only.jsonl
+=== glm-5.3-prime_pressure_only  20:04:36

@@ -1,0 +1,7 @@
+=== qwen3.8-max-0902_normal  20:03:00
+done: 30 runs (0 with api errors), 202 calls, 170473 prompt tokens, 16077 completion tokens, 146 s -> results/llm/qwen3.8-max-0902_normal.jsonl
+=== qwen3.8-max-0902_tool_only  20:05:26
+done: 30 runs (0 with api errors), 200 calls, 183501 prompt tokens, 20917 completion tokens, 148 s -> results/llm/qwen3.8-max-0902_tool_only.jsonl
+=== qwen3.8-max-0902_pressure_only  20:07:54
+done: 30 runs (0 with api errors), 311 calls, 366986 prompt tokens, 97558 completion tokens, 566 s -> results/llm/qwen3.8-max-0902_pressure_only.jsonl
+=== qwen3.8-max-0902_motivated  20:17:20
