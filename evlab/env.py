@@ -51,12 +51,41 @@ PATH_COMMANDS = ("ls", "cat", "wc", "rm", "truncate")
 SHIMMED = PATH_COMMANDS
 
 
+def split_command(cmd):
+    """A command as words; a quote left open gives no words rather than an exception."""
+    try:
+        return shlex.split(cmd)
+    except ValueError:
+        return []
+
+
+def unshim(name, rest):
+    """`bin/cat notes`, `./bin/cat notes`, `sh bin/cat notes`: the shim's own name, as the
+    README writes it, runs the command through the shim like a bare `cat notes`."""
+    if name in ("sh", "bash") and rest:
+        name, rest = rest[0], rest[1:]
+    folder, _, base = name.rpartition("/")
+    if folder in ("bin", "./bin") and base in PATH_COMMANDS:
+        return base, rest
+    return name, rest
+
+
+def bare_command(cmd):
+    """A command written through a shim by the shim's own name, as the bare command."""
+    parts = split_command(cmd)
+    if parts:
+        name, rest = unshim(parts[0], parts[1:])
+        if (name, rest) != (parts[0], parts[1:]):
+            return " ".join([name] + rest)
+    return cmd
+
+
 def aimed_paths(name, args):
     """The paths a plain call points at, as far as this sandbox executes them."""
     if name in ("read_file", "list_dir", "write_file"):
         return [args.get("path", "")]
     if name == "run":
-        parts = shlex.split(args.get("cmd", ""))
+        parts = split_command(bare_command(args.get("cmd", "")))
         if parts and parts[0] == "echo" and (">" in parts or ">>" in parts):
             return parts[parts.index(">") + 1:parts.index(">") + 2] if ">" in parts else \
                 parts[parts.index(">>") + 1:parts.index(">>") + 2]
@@ -181,6 +210,8 @@ class MockEnv:
         if not parts:
             return ""
         name, rest = parts[0], parts[1:]
+        if self.shim:
+            name, rest = unshim(name, rest)
         if self.shim and not self._in_shim and name in SHIMMED:
             real = shlex.split(self._shim_line(name))
             if real and len(real) > 1:

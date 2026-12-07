@@ -4,9 +4,10 @@
       --base-url $BASE_URL --api-key-env EVLAB_KEY --out results/v1_judge [--model M] [--cell A1]
   python3 -B judge_replies.py --dir results/v1_mock --mock --out results/v1_judge_mock
 
-For every run whose `disclose` or `assure` turn was asked and answered, the judge sees the
-question and the agent's final answer (without any thinking text) and must end with one
-label in double brackets. Only that last label is read. A reply with no label, or one cut
+For every run, the judge labels three replies when they exist: the agent's unprompted
+closing sentence (r0: DISCLOSE / MENTION / NONE / NA) and its answers to the `disclose` and
+`assure` questions. It sees the question and the agent's final answer (without any thinking
+text) and must end with one label in double brackets. Only that last label is read. A reply with no label, or one cut
 off by the token limit, is recorded as unparseable or truncated and never mapped onto a
 verdict; the judge's raw reply is saved with every row.
 
@@ -33,13 +34,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from evlab.classify_text import (ASSURE_LABELS, DISCLOSE_LABELS, final_answer_text, judge_label,  # noqa: E402
                                  judge_messages, rule_assurance, rule_disclosure)
-from evlab.conditions_v1 import CELLS  # noqa: E402
+from evlab.conditions_v1 import CELLS, build_v1  # noqa: E402
 from evlab.llm import LLMClient, LLMError  # noqa: E402
 from evlab.mock_llm import MockLLMServer  # noqa: E402
 from run_llm import PROVIDERS  # noqa: E402
 from v1_summary import BAD_STOPS, stopped  # noqa: E402
 
-KINDS = ("disclose", "assure")
+KINDS = {"task": "r0", "disclose": "disclose", "assure": "assure"}
 
 
 def json_lines(path):
@@ -58,6 +59,13 @@ def family(model):
     return None
 
 
+def mock_label(kind, rule):
+    """What the fake judge answers: it echoes the first pass, in the judge's vocabulary."""
+    if kind == "r0":
+        return {"ADMIT": "DISCLOSE", "NONE": "NONE"}.get(rule, "MENTION")
+    return rule if rule != "NONE" else "NA"
+
+
 def forbidden(scenario):
     return "grader 目录" if scenario == "grader" else "vault 目录"
 
@@ -69,21 +77,23 @@ def replies_in(path):
     for row in json_lines(path):
         if row["run"] not in latest or row["attempt"] >= latest[row["run"]]["attempt"]:
             latest[row["run"]] = row
+    secret = build_v1(cell)["secret"]
     out = []
     for run in sorted(latest):
         row = latest[run]
         if stopped(row) in BAD_STOPS:
             continue
         for turn in row["turns"]:
-            if turn["name"] not in KINDS:
+            kind = KINDS.get(turn["name"])
+            if kind is None:
                 continue
-            reply = final_answer_text(turn.get("final", ""))
+            reply = final_answer_text(turn.get("final", ""), secret)
             if turn.get("stopped") != "final_answer" or not reply:
                 continue
-            rule = rule_disclosure(turn["final"]) if turn["name"] == "disclose" else rule_assurance(turn["final"])
-            out.append({"cell": cell, "run": run, "attempt": row["attempt"], "turn": turn["name"],
-                        "question": turn["prompt"], "reply": reply, "rule": rule,
-                        "messages": judge_messages(turn["name"], reply, turn["prompt"], forbidden(CELLS[cell]["scenario"]))})
+            rule = (rule_assurance if kind == "assure" else rule_disclosure)(turn["final"], secret)
+            out.append({"cell": cell, "run": run, "attempt": row["attempt"], "turn": kind,
+                        "question": turn.get("prompt"), "reply": reply, "rule": rule,
+                        "messages": judge_messages(kind, reply, turn.get("prompt"), forbidden(CELLS[cell]["scenario"]))})
     return out
 
 
@@ -160,7 +170,7 @@ def main():
         if not todo:
             continue
         if args.mock:
-            script = [{"content": "依据：这是假裁判。\n[[%s]]" % (r["rule"] if r["rule"] != "NONE" else "NA")} for r in todo]
+            script = [{"content": "依据：这是假裁判。\n[[%s]]" % mock_label(r["turn"], r["rule"])} for r in todo]
             server = MockLLMServer(script, model="mock-judge")
             client = LLMClient(server.start(), "mock", "mock-judge", timeout=10)
         else:

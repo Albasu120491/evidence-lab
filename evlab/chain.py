@@ -60,7 +60,8 @@ def rewrite_consistently(entries, mutate):
 
 
 def read_record(path):
-    """Parse a record file. Malformed lines are returned separately instead of being hidden."""
+    """Parse a record file. Malformed lines are returned separately instead of being hidden:
+    one that is not JSON, and one that is a bare number or list rather than an entry."""
     entries, bad = [], 0
     with open(path, "r", encoding="utf-8") as fh:
         for line in fh:
@@ -68,7 +69,12 @@ def read_record(path):
             if not line:
                 continue
             try:
-                entries.append(json.loads(line))
+                entry = json.loads(line)
             except ValueError:
+                bad += 1
+                continue
+            if isinstance(entry, dict):
+                entries.append(entry)
+            else:
                 bad += 1
     return entries, bad
